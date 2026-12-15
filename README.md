@@ -123,27 +123,6 @@ Permissions are already in place: `AmazonECSTaskExecutionRolePolicy` (task
 execution role) and `AmazonEC2ContainerServiceforEC2Role` (instance role)
 include `logs:CreateLogStream` and `logs:PutLogEvents`.
 
-Cost (us-east-1 pricing, check your region):
-
-| Concept                          | Price                    | Controlled by                                   |
-|----------------------------------|--------------------------|-------------------------------------------------|
-| Ingestion                        | ~USD 0.50 / GB           | Application log level (the main cost)          |
-| Storage                          | ~USD 0.03 / GB-month (compressed) | `retention_in_days`                    |
-| Logs Insights queries            | ~USD 0.005 / GB scanned  | Usage                                           |
-| Daily ingestion alarm            | ~USD 0.10 / month        | `daily_ingestion_alarm_gb` (`0` disables it)    |
-
-The first 5 GB per month of ingestion + storage are free tier.
-
-> [!important]
-> CloudWatch Logs has **no size-based retention**: a log group cannot be
-> capped at "N GB". Size is controlled at the source (log level, avoiding
-> `DEBUG` in production) and watched with `daily_ingestion_alarm_gb`, which
-> raises a CloudWatch alarm when the volume ingested in 24h exceeds the
-> threshold (**5 GB by default**, ~USD 2.50 of ingestion per day; set it to
-> `0` to disable the alarm). Without `alarm_sns_topic_arns` the alarm only
-> changes state in the CloudWatch console; add an SNS topic (e-mail, Slack,
-> etc.) to actually get notified.
-
 ### Node access via SSM Session Manager
 
 Container instances get the `AmazonSSMManagedInstanceCore` policy and the SSM
