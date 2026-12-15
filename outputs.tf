@@ -47,3 +47,13 @@ output "autoscaling_groups" {
     }
   }
 }
+
+output "cloudwatch_log_group_name" {
+  description = "Name of the CloudWatch log group for container logs (use it as awslogs-group in the task definitions). Null when cloudwatch_logs.enabled is false."
+  value       = try(aws_cloudwatch_log_group.containers[0].name, null)
+}
+
+output "cloudwatch_log_group_arn" {
+  description = "ARN of the CloudWatch log group for container logs. Null when cloudwatch_logs.enabled is false."
+  value       = try(aws_cloudwatch_log_group.containers[0].arn, null)
+}

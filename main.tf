@@ -222,3 +222,55 @@ resource "aws_autoscaling_group" "ecs_instances" {
     ignore_changes        = [tag]
   }
 }
+
+######## CLOUDWATCH LOGS
+
+# Shared log group for the containers running in this cluster. Task
+# definitions (declared in the root module) send their logs here with the
+# awslogs driver, so they show up in the ECS console ("Logs" tab of the task /
+# service). Retention is set explicitly: AWS's default is "never expire".
+resource "aws_cloudwatch_log_group" "containers" {
+  count = var.cloudwatch_logs.enabled ? 1 : 0
+
+  name              = "/ecs/${var.name}"
+  retention_in_days = var.cloudwatch_logs.retention_in_days
+
+  tags = merge(
+    var.tags,
+    {
+      "Cluster" = var.name
+    },
+  )
+}
+
+# CloudWatch Logs cannot cap a log group by size, and ingestion is the main
+# cost driver. This optional alarm fires when the daily ingested volume goes
+# over the configured threshold, as a cost guard. 0 disables it.
+resource "aws_cloudwatch_metric_alarm" "logs_daily_ingestion" {
+  count = (
+    var.cloudwatch_logs.enabled &&
+    var.cloudwatch_logs.daily_ingestion_alarm_gb > 0
+  ) ? 1 : 0
+
+  alarm_name        = "${var.name}-ecs-logs-daily-ingestion"
+  alarm_description = "ECS container logs ingested into ${aws_cloudwatch_log_group.containers[0].name} exceeded ${var.cloudwatch_logs.daily_ingestion_alarm_gb} GB in the last 24h."
+
+  namespace   = "AWS/Logs"
+  metric_name = "IncomingBytes"
+  dimensions = {
+    LogGroupName = aws_cloudwatch_log_group.containers[0].name
+  }
+
+  statistic           = "Sum"
+  period              = 86400
+  evaluation_periods  = 1
+  comparison_operator = "GreaterThanThreshold"
+  threshold           = var.cloudwatch_logs.daily_ingestion_alarm_gb * 1024 * 1024 * 1024
+  treat_missing_data  = "notBreaching"
+
+  # Empty list (default): the alarm exists but notifies nobody.
+  alarm_actions = var.cloudwatch_logs.alarm_sns_topic_arns
+  ok_actions    = var.cloudwatch_logs.alarm_sns_topic_arns
+
+  tags = var.tags
+}

@@ -68,6 +68,18 @@ module "ecs" {
     }
   }
 
+  # Container logs in CloudWatch. These are the default values: the whole
+  # block can be omitted to use them.
+  cloudwatch_logs = {
+    enabled                  = true
+    retention_in_days        = 7  # days logs are kept
+    daily_ingestion_alarm_gb = 5  # alarm above 5 GB ingested in 24h; 0 disables it
+    # SNS topics notified by the alarm. While empty, the alarm is created but
+    # NOBODY is notified: it only changes state in the CloudWatch console.
+    # e.g. [aws_sns_topic.alerts.arn]
+    alarm_sns_topic_arns = []
+  }
+
   tags = {
     "Environment" = "uat"
   }
@@ -98,6 +110,40 @@ module "ecs" {
 > `capacity_provider_strategy` that selects an EC2 capacity provider, `FARGATE`
 > or `FARGATE_SPOT`.
 
+### Container logs (CloudWatch Logs)
+
+The module creates the log group `/ecs/<name>` (output
+`cloudwatch_log_group_name`) with an explicit retention. Each container in the
+task definitions must declare a `logConfiguration` with the `awslogs` driver
+pointing to it (see the [example](#example-ecs-service--task-definition));
+logs then show up in the ECS console, in the **Logs** tab of the service and
+the task, with no need to log in to the instance.
+
+Permissions are already in place: `AmazonECSTaskExecutionRolePolicy` (task
+execution role) and `AmazonEC2ContainerServiceforEC2Role` (instance role)
+include `logs:CreateLogStream` and `logs:PutLogEvents`.
+
+Cost (us-east-1 pricing, check your region):
+
+| Concept                          | Price                    | Controlled by                                   |
+|----------------------------------|--------------------------|-------------------------------------------------|
+| Ingestion                        | ~USD 0.50 / GB           | Application log level (the main cost)          |
+| Storage                          | ~USD 0.03 / GB-month (compressed) | `retention_in_days`                    |
+| Logs Insights queries            | ~USD 0.005 / GB scanned  | Usage                                           |
+| Daily ingestion alarm            | ~USD 0.10 / month        | `daily_ingestion_alarm_gb` (`0` disables it)    |
+
+The first 5 GB per month of ingestion + storage are free tier.
+
+> [!important]
+> CloudWatch Logs has **no size-based retention**: a log group cannot be
+> capped at "N GB". Size is controlled at the source (log level, avoiding
+> `DEBUG` in production) and watched with `daily_ingestion_alarm_gb`, which
+> raises a CloudWatch alarm when the volume ingested in 24h exceeds the
+> threshold (**5 GB by default**, ~USD 2.50 of ingestion per day; set it to
+> `0` to disable the alarm). Without `alarm_sns_topic_arns` the alarm only
+> changes state in the CloudWatch console; add an SNS topic (e-mail, Slack,
+> etc.) to actually get notified.
+
 ### Node access via SSM Session Manager
 
 Container instances get the `AmazonSSMManagedInstanceCore` policy and the SSM
@@ -122,6 +168,7 @@ aws ssm start-session --target <instance_id>
 | `ssh_key_name`            | AWS key pair name for SSH access (optional; instances are reachable via SSM).       | string                      | `null`  |
 | `ecs_ami_id`              | ECS-optimized AMI ID. When omitted, the latest recommended Amazon Linux 2023 ECS AMI is resolved from SSM Parameter Store. | string | `null` |
 | `capacity_providers`      | EC2 capacity provider map. Each item defines `suffix`, `instance_type`, `desired_capacity`, `min_size` and `max_size`. The map key is the stable Terraform identity. | `map(object(...))` | - |
+| `cloudwatch_logs`         | Container logs: `enabled` (default `true`), `retention_in_days` (default `7`; `0` / never expire not allowed), `daily_ingestion_alarm_gb` (default `5`; `0` disables the alarm) and `alarm_sns_topic_arns` (default `[]`, the alarm only changes state in the console). | `object(...)` | `{}` |
 | `tags`                    | Additional tags applied to all resources.                                          | `map(string)`               | `{}`    |
 
 </details>
@@ -139,6 +186,8 @@ aws ssm start-session --target <instance_id>
 | `ecs_instance_role_arn`             | ARN of the IAM role assumed by ECS container instances (EC2).           |
 | `ecs_instance_role_name`            | Name of the IAM role assumed by ECS container instances (EC2).          |
 | `autoscaling_groups`                | Map of Auto Scaling Groups keyed by the `capacity_providers` input key, including name and ARN. |
+| `cloudwatch_log_group_name`         | Container log group name (`awslogs-group`). `null` if logs are disabled. |
+| `cloudwatch_log_group_arn`          | Container log group ARN. `null` if logs are disabled.                   |
 
 </details>
 
@@ -160,6 +209,20 @@ snippet is runnable as-is for a smoke test.
 > task execution role, as shown below.
 
 ```hcl
+locals {
+  # Same for every container; only awslogs-stream-prefix changes.
+  # Streams end up as <prefix>/<container>/<task-id>.
+  app_log_options = {
+    "awslogs-group"         = module.ecs.cloudwatch_log_group_name
+    "awslogs-region"        = "us-east-1"
+    "awslogs-stream-prefix" = "uat-example-app"
+    # Never block the application if CloudWatch is slow; if the buffer
+    # fills up, lines are dropped.
+    "mode"            = "non-blocking"
+    "max-buffer-size" = "25m"
+  }
+}
+
 resource "aws_ecs_task_definition" "app" {
   family                   = "uat-example-app"
   requires_compatibilities = ["EC2"]
@@ -176,6 +239,11 @@ resource "aws_ecs_task_definition" "app" {
       cpu       = 256
       memory    = 512
 
+      logConfiguration = {
+        logDriver = "awslogs"
+        options   = local.app_log_options
+      }
+
       portMappings = [
         {
           containerPort = 6379
@@ -190,6 +258,11 @@ resource "aws_ecs_task_definition" "app" {
       essential = true
       cpu       = 256
       memory    = 512
+
+      logConfiguration = {
+        logDriver = "awslogs"
+        options   = local.app_log_options
+      }
 
       portMappings = [
         {
@@ -220,6 +293,11 @@ resource "aws_ecs_task_definition" "app" {
       essential = true
       cpu       = 256
       memory    = 512
+
+      logConfiguration = {
+        logDriver = "awslogs"
+        options   = local.app_log_options
+      }
 
       portMappings = [
         {

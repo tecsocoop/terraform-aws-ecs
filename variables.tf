@@ -77,6 +77,48 @@ variable "capacity_providers" {
   }
 }
 
+#### CLOUDWATCH LOGS
+
+variable "cloudwatch_logs" {
+  description = <<-EOT
+    Container logs in CloudWatch Logs. Creates the log group /ecs/<name>, to be
+    referenced from the task definitions with the awslogs driver.
+    - enabled: create the log group.
+    - retention_in_days: days logs are kept before being deleted (storage cost).
+      "Never expire" (0) is not allowed on purpose.
+    - daily_ingestion_alarm_gb: creates a CloudWatch alarm when more than this
+      many GB are ingested in 24h (ingestion is the main cost). Default 5;
+      set it to 0 to disable the alarm.
+    - alarm_sns_topic_arns: SNS topics notified by that alarm. When empty
+      (default), the alarm is still created but NOBODY is notified: it only
+      changes state in the CloudWatch console. Add a topic to get alerts.
+  EOT
+
+  type = object({
+    enabled                  = optional(bool, true)
+    retention_in_days        = optional(number, 7)
+    daily_ingestion_alarm_gb = optional(number, 5)
+    alarm_sns_topic_arns     = optional(list(string), [])
+  })
+  default = {}
+
+  validation {
+    condition = contains(
+      [1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1096, 1827, 2192, 2557, 2922, 3288, 3653],
+      var.cloudwatch_logs.retention_in_days
+    )
+    error_message = "cloudwatch_logs.retention_in_days must be one of the values CloudWatch Logs accepts: 1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1096, 1827, 2192, 2557, 2922, 3288, 3653."
+  }
+
+  validation {
+    condition = (
+      var.cloudwatch_logs.daily_ingestion_alarm_gb != null &&
+      try(var.cloudwatch_logs.daily_ingestion_alarm_gb >= 0, false)
+    )
+    error_message = "cloudwatch_logs.daily_ingestion_alarm_gb must be 0 (alarm disabled) or greater."
+  }
+}
+
 variable "tags" {
   description = "Additional tags applied to all resources"
   type        = map(string)
