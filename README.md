@@ -188,20 +188,6 @@ snippet is runnable as-is for a smoke test.
 > task execution role, as shown below.
 
 ```hcl
-locals {
-  # Same for every container; only awslogs-stream-prefix changes.
-  # Streams end up as <prefix>/<container>/<task-id>.
-  app_log_options = {
-    "awslogs-group"         = module.ecs.cloudwatch_log_group_name
-    "awslogs-region"        = "us-east-1"
-    "awslogs-stream-prefix" = "uat-example-app"
-    # Never block the application if CloudWatch is slow; if the buffer
-    # fills up, lines are dropped.
-    "mode"            = "non-blocking"
-    "max-buffer-size" = "25m"
-  }
-}
-
 resource "aws_ecs_task_definition" "app" {
   family                   = "uat-example-app"
   requires_compatibilities = ["EC2"]
@@ -220,7 +206,13 @@ resource "aws_ecs_task_definition" "app" {
 
       logConfiguration = {
         logDriver = "awslogs"
-        options   = local.app_log_options
+        options = {
+          "awslogs-group"         = module.ecs.cloudwatch_log_group_name
+          "awslogs-region"        = "us-east-1"
+          "awslogs-stream-prefix" = "uat-example-app" # stream: <prefix>/<container>/<task-id>
+          "mode"                  = "non-blocking"    # never block the app if CloudWatch is slow
+          "max-buffer-size"       = "25m"             # if the buffer fills up, lines are dropped
+        }
       }
 
       portMappings = [
@@ -240,7 +232,13 @@ resource "aws_ecs_task_definition" "app" {
 
       logConfiguration = {
         logDriver = "awslogs"
-        options   = local.app_log_options
+        options = {
+          "awslogs-group"         = module.ecs.cloudwatch_log_group_name
+          "awslogs-region"        = "us-east-1"
+          "awslogs-stream-prefix" = "uat-example-app" # stream: <prefix>/<container>/<task-id>
+          "mode"                  = "non-blocking"    # never block the app if CloudWatch is slow
+          "max-buffer-size"       = "25m"             # if the buffer fills up, lines are dropped
+        }
       }
 
       portMappings = [
@@ -275,7 +273,13 @@ resource "aws_ecs_task_definition" "app" {
 
       logConfiguration = {
         logDriver = "awslogs"
-        options   = local.app_log_options
+        options = {
+          "awslogs-group"         = module.ecs.cloudwatch_log_group_name
+          "awslogs-region"        = "us-east-1"
+          "awslogs-stream-prefix" = "uat-example-app" # stream: <prefix>/<container>/<task-id>
+          "mode"                  = "non-blocking"    # never block the app if CloudWatch is slow
+          "max-buffer-size"       = "25m"             # if the buffer fills up, lines are dropped
+        }
       }
 
       portMappings = [
